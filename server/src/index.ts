@@ -15,12 +15,29 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3001;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
-// Configure CORS to authorize the frontend URL
-app.use(cors({
-  origin: CLIENT_URL,
+// Build list of allowed origins from env (supports comma-separated list)
+const allowedOrigins = CLIENT_URL
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, '')); // strip trailing slashes
+
+const corsOptions = {
+  origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    // Allow requests with no origin (e.g., curl, Render health checks)
+    if (!origin) return callback(null, true);
+    const normalised = origin.replace(/\/$/, '');
+    if (allowedOrigins.includes(normalised)) {
+      callback(null, true);
+    } else {
+      console.warn(`CORS blocked origin: ${origin}`);
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    }
+  },
   methods: ['GET', 'POST'],
-  credentials: true
-}));
+  credentials: true,
+};
+
+// Configure CORS to authorize the frontend URL
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // REST APIs
@@ -60,9 +77,17 @@ app.get('/health', (req, res) => {
 // Initialize Socket.IO Server
 const io = new Server(server, {
   cors: {
-    origin: CLIENT_URL,
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalised = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes(normalised)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     methods: ['GET', 'POST'],
-    credentials: true
+    credentials: true,
   }
 });
 
@@ -72,5 +97,5 @@ setupSocketHandlers(io);
 // Start
 server.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
-  console.log(`Allowing CORS from origin: ${CLIENT_URL}`);
+  console.log(`Allowing CORS from origins: ${allowedOrigins.join(', ')}`);
 });
